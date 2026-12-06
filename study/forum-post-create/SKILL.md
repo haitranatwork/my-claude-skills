@@ -36,7 +36,8 @@ Ask only when a required part is missing or empty. The user prefers a finished r
    - Build the rubric table (see "Deliverable"). Revise until every criterion reads Top band. If one cannot get there with the material given, say so plainly and name what is missing.
    - Check the depth ladder in `strong-post.md`: push weak claims up a level, and make sure the critical-angle paragraph reaches level 3.
    - Do one **strict-grader pass**: read the post as a tired grader looking for a reason to give the band below. For each criterion, ask whether this grader could argue that the delta is not clearly shown. If so, make it explicit: name the concept, name both sources in the same sentence, or state the judgment outright, then check again. Top-band evidence that a grader has to hunt for gets graded one band down.
-7. **Deliver** as described below: the revised post, not a first attempt with a list of weaknesses.
+7. **Evidence screenshots.** Follow "Evidence screenshots" in `evidence-blocks.md`, with the post file's name without `.md` as the image name, such as `CS2204-Unit5-initial-post`.
+8. **Deliver** as described below: the revised post, not a first attempt with a list of weaknesses.
 
 ## Hard gates
 
@@ -52,6 +53,8 @@ These cap the grade however good the writing is. Fix each one before delivering:
 ## Deliverable
 
 **The post file.** A Markdown file named from the course code and unit in the instructions, such as `CS2204-Unit5-initial-post.md`, or from a short topic name when the instructions give neither. It holds only what the user will submit, plus the evidence blocks: the title on the first line, the post with an evidence block under each paragraph, and the References list.
+
+**The evidence screenshots**: one image per evidence block that quotes an uploaded file (see "Evidence screenshots" in `evidence-blocks.md`). The user checks them and never submits them.
 
 **The chat reply**, kept short, in this order:
 1. **On you:** the criteria the post cannot earn by itself (deadline, replies, participation across the week), in one line.

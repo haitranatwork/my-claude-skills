@@ -72,7 +72,8 @@ When the classmate asked the user a question, the reply answers it in its first 
    Stop and wait for the user only when a reply needs a personal example they have not given in this chat, or an outside source they have not approved or sent in this chat. Then show these choices as a plan, with at least 3 story ideas for the example (see `personal-examples.md`) and each new outside source listed as in "Sources in the plan." Otherwise go straight on to the draft: the user wants the reply, not a plan. When the user asks for a plan first, or says to write directly, do that instead.
 3. **Draft.** Read `references/language.md`, `references/voice-sample.md`, and `references/apa7.md`. Write each reply from those choices, with an evidence block under each paragraph (see `evidence-blocks.md`).
 4. **Check.** For each reply, confirm that it opens on a specific point, makes its moves, differs from the user's other replies in this chat, stays non-evaluative (nothing judges whether the post is good or correct), meets the word count, passes the language check and the dash check in `language.md`, and holds no label, flag, or note in its text. Fix anything that fails before delivering.
-5. **Deliver** as described below.
+5. **Evidence screenshots.** Follow "Evidence screenshots" in `evidence-blocks.md` for each reply. Make its image name from the course code and unit (or a short topic name), `reply`, and the classmate's name, such as `CS2204-Unit5-reply-Anna`. When that name is already used in this chat, add a number: `CS2204-Unit5-reply-Anna-2`.
+6. **Deliver** as described below.
 
 ## Deliverable
 
@@ -80,6 +81,8 @@ In the chat:
 1. **Each reply**, labeled with the classmate and the post it answers (for example, "Reply to Anna's initial post" or "Reply to Ben's reply to your post"): a subject line only if the forum needs one; the reply with an evidence block under each paragraph; the moves it makes; and its word count against the target.
 2. **Checks:** the language check for each reply, and one line per reply confirming that it adds to the discussion and stays non-evaluative.
 3. **Before you submit:** one list covering all the replies (see `evidence-blocks.md`).
+
+Beside the chat reply, as files: each reply's evidence screenshots (see "Evidence screenshots" in `evidence-blocks.md`). The user checks them and never posts them.
 
 ## Review a reply the user wrote
 

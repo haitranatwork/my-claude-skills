@@ -2,7 +2,7 @@
 
 # Evidence blocks
 
-An **evidence block** under each paragraph of a draft lets the user check every claim before submitting. The user checks a claim by finding the quoted words in the source with Ctrl+F, so every source in every entry gets a location and an exact quote. A location alone ("opening paragraph," "SMALLINT and INT rows") makes the user read the whole part and guess which words support the sentence.
+An **evidence block** under each paragraph of a draft lets the user check every claim before submitting. The user checks a claim by finding the quoted words in the source with Ctrl+F, so every source in every entry gets a location and an exact quote. A location alone ("opening paragraph," "SMALLINT and INT rows") makes the user read the whole part and guess which words support the sentence. A quote from an uploaded file also gets an evidence screenshot, which shows the quoted words highlighted on the page (see "Evidence screenshots").
 
 ## What each entry holds
 
@@ -39,10 +39,11 @@ A general fact gets no label. It needs an outside source (see `sources.md`), or 
 
 ## Format
 
-S1, S2, and so on are the sentence numbers inside the paragraph:
+S1, S2, and so on are the sentence numbers inside the paragraph. The first line is the screenshot line (see "Evidence screenshots"):
 
 ```
 [EVIDENCE]
+- Screenshot: CS2204-Unit3-assignment-P3.png (S1-S2, S3, S4); none for S5 (web page), S7 (pasted text)
 - S1-S2 (main idea in a few words): Author (Year), p. 12, "exact words that support the claim"
 - S3 (main idea): Author (Year), p. 14, para. 2, "first 5 to 8 words of the paragraph ... last 5 to 8 words of the paragraph"
 - S4 (main idea): Author A (Year), p. 7, "exact words"; Author B (Year), p. 20, Table 3, INT row, "INT ... the cell with the fact used"
@@ -60,7 +61,7 @@ The user deletes the evidence blocks and submits what is left. So everything out
 - Every label, flag, and note sits in the evidence block under its paragraph, on the entry for the sentence it is about. A flag about a References entry, such as a missing date or publisher, goes on the first entry that cites that source.
 - A missing detail leaves no gap mark ("p. ?", "XX") in the text. When a page number is missing, the citation is (Author, Year), and the flag goes in the block.
 - A paragraph waiting for `[ADD YOUR EXAMPLE]` still reads well before the example is added.
-- Each block starts with the line `[EVIDENCE]`, has a blank line before and after it, and holds only its entries, so the user can delete it in one step.
+- Each block starts with the line `[EVIDENCE]`, has a blank line before and after it, and holds only its screenshot line and its entries, so the user can delete it in one step.
 - Deliver one version: the draft with its evidence blocks, and no clean copy. Word counts and language checks cover the text only, never the blocks.
 
 ## Sources in the plan
@@ -73,15 +74,36 @@ The plan lists every source the draft will cite. The evidence blocks need exact 
    - one line on what the draft uses it for;
    - its status: **In the chat** (pasted or uploaded, so it can be quoted) or **Need file** (a link only, or a page that was only fetched), naming any missing detail such as the year, the DOI, or page numbers.
    An empty part says "None" and why, for example that the assignment allows course material only.
-3. **Ask** the user to confirm that they can open every source, and to send the file or text for every source marked **Need file**: a PDF, a Word file, or pasted text with page numbers. Say that with the file, the evidence blocks quote the exact words, and without it a fetched page gets only one short quote.
+3. **Ask** the user to confirm that they can open every source, and to send the file or text for every source marked **Need file**: a PDF, a Word file, or pasted text with page numbers. Say that with the file, the evidence blocks quote the exact words, and without it a fetched page gets only one short quote. A PDF, Word, or PowerPoint file also gets evidence screenshots, and pasted text does not.
 
 When the user replies, open each new file and check that it is the listed source (same title, authors, and year) and that it reads clearly (see `resource-check.md`). If a file fails, say so in one line and ask for another copy. If the user cannot open a source, replace it or cut the claim, and show the changed entries again before drafting. A source still marked **Need file** after the reply follows the web page limit. From then on, cite only the listed sources. If the draft cannot work without another source, add it and report it as a change from the plan.
 
 If the user says to write directly, skip the plan. Entries for pages without a file then follow the web page limit.
 
+## Evidence screenshots
+
+An **evidence screenshot** is one image per evidence block. It shows each quote the block takes from an uploaded file, cropped from its page with the quoted words highlighted, so the user checks the entry by looking instead of searching. `scripts/evidence_screenshots.py` makes the images, and it also checks every quote: a quote it cannot find in the file is not an exact copy, or its location is wrong.
+
+- **Which quotes:** a quote from a PDF, Word, or PowerPoint file the user uploaded. A quote from pasted text or a fetched page gets none: pasted text has no page to show, and a fetched page falls under the web page limit.
+- **When:** after the last change to the text and its evidence blocks, because a later change makes the images wrong. First bring each block in line with the final text: each S-number names the right sentence, and each quote still supports it.
+
+1. **Write the manifest,** a JSON file kept outside the folder you deliver from. `name` is the image name your SKILL.md gives. `blocks` lists, in the order of the paragraphs, each block that quotes an uploaded file, as `{"block": "P2", "entries": [...]}`. Each entry gives one such quote: `entry` (its S-numbers), `file` (the path of the uploaded file), `page` (the page in the file, its first page being 1, when you know it), `cite` (the citation as the entry gives it), and `quote` (exactly as in the entry). An entry that quotes two files gives two manifest entries.
+2. **Run** `python scripts/evidence_screenshots.py manifest.json --out FOLDER`, with FOLDER the folder you deliver from. It writes `<name>-P2.png` for each block with a quote found, and prints one line per quote.
+3. **Fix each quote the script reports,** and run it again:
+   - `quote not found`: copy the quote again from the file (the line shows the closest text), or fix its location;
+   - `not an exact copy`: copy the quote again from the text the line shows;
+   - `not on page N as the manifest gives`: check the entry's location, and the page number in the citation, against the page the line names;
+   - `missing library`: install it with pip, as the line says.
+
+   This step is done when each quote is found and exact, or is still not found after you copied it again from the file.
+4. **Open each image,** and check that every highlight sits on its quoted words.
+
+The **screenshot line**, the first line under `[EVIDENCE]`, names the block's image and the entries in it, then each other entry that has a quote, with the reason it has no crop: `web page`, `pasted text`, or the reason the script printed (`quote not found`, `no searchable text`, or `file could not be opened`). A block with no quote has no screenshot line. If the script cannot run in this chat, because code execution is off or a library cannot be installed, deliver without screenshots or screenshot lines, and say so in one line.
+
 ## Before you submit
 
 End the check file of every draft with this list, so nothing unchecked reaches the submission. Give the location of each item (for example, section 2, paragraph 3, S2) so the user finds it fast:
+- each evidence screenshot: check that each highlight says what its sentence claims. An entry named after "none for" in a screenshot line is checked in the source itself; for one marked `quote not found`, find the words with Ctrl+F, and fix the quote or cut the sentence if they are not there;
 - each outside source to open (`[VERIFY]`): check that the page opens for free, says what the sentence claims, and shows the date used;
 - each entry tagged `no quote (web page limit)`: open the page, find the part by its location, and check it. To get quotes for these entries, the user can paste the page text or upload the page as a PDF and ask for the evidence again;
 - each `[INVENTED - NEED TO VERIFY]` story: keep it only if it matches what really happened, with the details fixed; otherwise replace it or cut it;

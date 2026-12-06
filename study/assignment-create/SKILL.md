@@ -37,7 +37,8 @@ Ask only when a required part is missing or empty. When the rubric is missing, a
    - Build the rubric table (see "Deliverable"). Revise until every criterion reads Top band. If one cannot get there with the material given, say so plainly and name what is missing.
    - Check the depth ladder in `strong-assignment.md`: push weak claims up a level, and make sure every section that answers an analysis, evaluation, or application criterion reaches level 3.
    - Do one **strict-grader pass**: read the assignment as a tired grader looking for a reason to give the band below. For each criterion, ask whether this grader could argue that the delta is not clearly shown. If so, make it explicit: name the concept, name both sources in the same sentence, or state the judgment outright, then check again. Top-band evidence that a grader has to hunt for gets graded one band down.
-7. **Deliver** as described below: the revised assignment, not a first attempt with a list of weaknesses.
+7. **Evidence screenshots.** Follow "Evidence screenshots" in `evidence-blocks.md`, with the assignment document's name without its extension as the image name, such as `CS2204-Unit3-assignment`.
+8. **Deliver** as described below: the revised assignment, not a first attempt with a list of weaknesses.
 
 ## Hard gates
 
@@ -65,4 +66,6 @@ Two files, named as a pair from the course code and unit in the instructions, su
 6. **Understanding check:** three short questions a classmate or the instructor could ask about this assignment. The user should be able to answer them without looking.
 7. **Before you submit:** the list described in `evidence-blocks.md`.
 
-**The chat reply**, kept short: present the two files, and name in one or two sentences what the user must act on first, such as an open flag or a criterion that reads Not yet. The check file is not repeated in the chat. If files cannot be created, give the two parts as two clearly separated blocks, headed "Assignment document" and "Check file."
+**The evidence screenshots**: one image per evidence block that quotes an uploaded file (see "Evidence screenshots" in `evidence-blocks.md`). The user checks them and never submits them.
+
+**The chat reply**, kept short: present the two files and the screenshots, and name in one or two sentences what the user must act on first, such as an open flag or a criterion that reads Not yet. The check file is not repeated in the chat. If files cannot be created, give the two parts as two clearly separated blocks, headed "Assignment document" and "Check file."

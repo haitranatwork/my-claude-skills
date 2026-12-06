@@ -25,9 +25,9 @@ These folders hold the source. To see or change what a skill does, read and edit
 
 Each later skill reuses what the user already sent in the chat, and what earlier runs delivered, such as the post file or an earlier reply: see the "Inputs carry over within a chat" paragraph in its Inputs section. When a skill's inputs or deliverables change, update that paragraph in the skills after it in the sequence. A new skill that joins a sequence gets the same paragraph.
 
-**Build.** `study/build.py` builds the family skills. It copies each family's shared rules from `study/shared/<family>/` into each skill's `references/`, checks each `SKILL.md` against claude.ai's upload rules, and writes one zip per skill to `study/dist/` (untracked) for the user to upload. Its `SKILLS` table lists the built skills and the shared files each one gets.
+**Build.** `study/build.py` builds the family skills. It copies each family's shared rules from `study/shared/<family>/` into each skill's `references/`, and its shared script `evidence_screenshots.py` into `scripts/`. It checks each `SKILL.md` against claude.ai's upload rules and each script for syntax errors, and writes one zip per skill to `study/dist/` (untracked) for the user to upload. Its `SKILLS` table lists the built skills and the shared files each one gets.
 
-- Edit a rule in `study/shared/<family>/`. In a family skill, every file in `references/` is a copy that the next build overwrites.
+- Edit a rule or a script in `study/shared/<family>/`. In a family skill, every file in `references/` and `scripts/` is a copy that the next build overwrites.
 - Keep a change made for one family inside that family's folder.
 - After changing a family skill or its shared rules, run `python study/build.py` and fix every `problem:` it prints. Add `--check` to verify without writing.
 

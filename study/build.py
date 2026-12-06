@@ -1,17 +1,19 @@
 """Build the study skills for claude.ai.
 
-Shared rules live in study/shared/<family>/: forum/ for the forum skills and
-assignment/ for the assignment skills. This script copies the files each skill
-needs from its own family's folder into that skill's references/ folder,
-checks each SKILL.md against claude.ai's upload rules, and writes one zip per
-skill to study/dist/. Never edit a copied file: the next build overwrites it.
-Edit the file in study/shared/<family>/ and run the build again (see
+Shared rules and scripts live in study/shared/<family>/: forum/ for the forum
+skills and assignment/ for the assignment skills. This script copies the files
+each skill needs from its own family's folder into that skill: rules (.md)
+into references/, scripts (.py) into scripts/. It checks each SKILL.md against
+claude.ai's upload rules and each script for syntax errors, and writes one zip
+per skill to study/dist/. Never edit a copied file: the next build overwrites
+it. Edit the file in study/shared/<family>/ and run the build again (see
 study/docs/adr/0002 and 0003).
 
 Usage:
     python study/build.py           copy the shared files, then write study/dist/<skill>.zip
-    python study/build.py --check   change nothing; exit 1 if a copy is missing,
-                                    out of date, or stale, or a SKILL.md breaks the upload rules
+    python study/build.py --check   change nothing; exit 1 if a copy is missing, out of date,
+                                    or stale, a script does not compile, or a SKILL.md breaks
+                                    the upload rules
 """
 
 import argparse
@@ -25,15 +27,16 @@ SHARED = STUDY / "shared"
 DIST = STUDY / "dist"
 
 # Each skill's family, and the shared files it gets, copied from
-# study/shared/<family>/ into <skill>/references/. A skill copies only from its
-# own family's folder, so a change for one family never changes the other
-# family's zips. Every reference file lives in a family folder, even one that a
-# single skill uses, so every file in references/ is a copy.
+# study/shared/<family>/ into the skill: a rule (.md) into references/, a
+# script (.py) into scripts/. A skill copies only from its own family's folder,
+# so a change for one family never changes the other family's zips. Every
+# reference file and script lives in a family folder, even one that a single
+# skill uses, so every file in references/ and scripts/ is a copy.
 SKILLS = {
     "forum-post-create": ("forum", [
         "resource-check.md", "rubric.md", "strong-post.md", "top-band-standard.md",
         "sources.md", "evidence-blocks.md", "personal-examples.md",
-        "language.md", "voice-sample.md", "apa7.md",
+        "language.md", "voice-sample.md", "apa7.md", "evidence_screenshots.py",
     ]),
     "forum-post-review": ("forum", [
         "resource-check.md", "rubric.md", "strong-post.md", "top-band-standard.md",
@@ -45,12 +48,12 @@ SKILLS = {
     ]),
     "forum-post-reply": ("forum", [
         "resource-check.md", "sources.md", "evidence-blocks.md", "personal-examples.md",
-        "language.md", "voice-sample.md", "apa7.md",
+        "language.md", "voice-sample.md", "apa7.md", "evidence_screenshots.py",
     ]),
     "assignment-create": ("assignment", [
         "resource-check.md", "rubric.md", "strong-assignment.md", "top-band-standard.md",
         "sources.md", "evidence-blocks.md", "personal-examples.md",
-        "language.md", "voice-sample.md", "apa7.md",
+        "language.md", "voice-sample.md", "apa7.md", "evidence_screenshots.py",
     ]),
     "assignment-review": ("assignment", [
         "resource-check.md", "rubric.md", "strong-assignment.md", "top-band-standard.md",
@@ -58,8 +61,13 @@ SKILLS = {
     ]),
 }
 
-COPY_MARK = "<!-- Copied from study/shared/"
-HEADER = COPY_MARK + "{family}/{name} by study/build.py. Edit that file, then run the build again. -->\n\n"
+# Where each kind of shared file goes in a skill, and the first line that marks it as a copy.
+FOLDERS = {".md": "references", ".py": "scripts"}
+COPY_MARKS = {".md": "<!-- Copied from study/shared/", ".py": "# Copied from study/shared/"}
+HEADERS = {
+    ".md": COPY_MARKS[".md"] + "{family}/{name} by study/build.py. Edit that file, then run the build again. -->\n\n",
+    ".py": COPY_MARKS[".py"] + "{family}/{name} by study/build.py. Edit that file, then run the build again.\n\n",
+}
 
 # Upload rules from the claude.ai Help Center article "How to create custom Skills".
 NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -67,6 +75,7 @@ NAME_MAX = 64
 DESCRIPTION_MAX = 200
 
 SKIP_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}
+SKIP_DIRS = {"__pycache__"}
 
 
 def read(path):
@@ -83,9 +92,14 @@ def write(path, text):
 
 def is_copy(path):
     try:
-        return read(path).startswith(COPY_MARK)
+        return read(path).startswith(tuple(COPY_MARKS.values()))
     except (OSError, UnicodeDecodeError):
         return False
+
+
+def copy_path(skill, name):
+    """Where a shared file is copied in a skill: references/ for a rule, scripts/ for a script."""
+    return STUDY / skill / FOLDERS[Path(name).suffix] / name
 
 
 def frontmatter_problems(skill):
@@ -130,59 +144,77 @@ def frontmatter_problems(skill):
 
 
 def reference_problems(skill, family, names):
-    """Every shared rule file or references/ or assets/ path a skill's text names must ship inside that skill."""
+    """Every shared file or references/, scripts/, or assets/ path a skill's text names must ship inside that skill."""
     skill_dir = STUDY / skill
     shared = SHARED / family
-    shared_names = {path.name for path in shared.glob("*.md")}
-    sources = [skill_dir / "SKILL.md"] + [shared / name for name in names]
+    shared_names = {path.name for path in shared.iterdir() if path.suffix in FOLDERS}
+    sources = [skill_dir / "SKILL.md"] + [shared / name for name in names if name.endswith(".md")]
     sources += sorted((skill_dir / "assets").glob("*.md"))
     problems = []
     for source in sources:
         if not source.is_file():
             continue
-        for target in sorted(set(re.findall(r"`([\w./-]+\.md)`", read(source)))):
-            if target not in shared_names and not target.startswith(("references/", "assets/")):
+        for target in sorted(set(re.findall(r"`([\w./-]+\.(?:md|py))`", read(source)))):
+            if target not in shared_names and not target.startswith(("references/", "scripts/", "assets/")):
                 continue  # an example file name, such as an output file, not a pointer
-            candidates = [skill_dir / target, skill_dir / "references" / target]
+            name = target.removeprefix("references/").removeprefix("scripts/")
+            candidates = [skill_dir / target] + [skill_dir / folder / name for folder in FOLDERS.values()]
             # A file on the skill's list ships, even before the first build has copied it.
-            shipped = target.removeprefix("references/") in names or any(c.is_file() for c in candidates)
+            shipped = name in names or any(c.is_file() for c in candidates)
             if not shipped:
                 problems.append(f"{skill}: {source.name} points to {target}, which the skill does not ship")
     return problems
 
 
+def script_problems(source, text):
+    """A shared script must compile, or the skill would ship a script that cannot run."""
+    try:
+        compile(text, str(source), "exec")
+    except SyntaxError as error:
+        return [f"{source.relative_to(STUDY.parent).as_posix()} does not compile: line {error.lineno}: {error.msg}"]
+    return []
+
+
 def sync(check):
     """Bring every skill's copies in line with its family's folder in study/shared/. Return the problems found."""
-    problems = []
+    problems, compiled = [], set()
     for skill, (family, names) in SKILLS.items():
         problems += frontmatter_problems(skill)
         problems += reference_problems(skill, family, names)
-        refs = STUDY / skill / "references"
         for name in names:
             source = SHARED / family / name
             if not source.is_file():
                 problems.append(f"study/shared/{family}/{name} is missing")
                 continue
-            target = refs / name
-            expected = HEADER.format(family=family, name=name) + read(source)
+            text = read(source)
+            if source.suffix == ".py" and source not in compiled:
+                compiled.add(source)
+                problems += script_problems(source, text)
+            target = copy_path(skill, name)
+            shown = target.relative_to(STUDY).as_posix()
+            expected = HEADERS[source.suffix].format(family=family, name=name) + text
             current = read(target) if target.is_file() else None
             if current == expected:
                 continue
             if check:
                 state = "missing" if current is None else "out of date"
-                problems.append(f"{skill}/references/{name} is {state}")
+                problems.append(f"{shown} is {state}")
             else:
                 write(target, expected)
-                print(f"copied   {skill}/references/{name}")
+                print(f"copied   {shown}")
         # A copy of a shared file the skill no longer uses is stale.
-        if refs.is_dir():
-            for path in sorted(refs.iterdir()):
+        for folder in sorted(set(FOLDERS.values())):
+            directory = STUDY / skill / folder
+            if not directory.is_dir():
+                continue
+            for path in sorted(directory.iterdir()):
                 if path.is_file() and path.name not in names and is_copy(path):
+                    shown = path.relative_to(STUDY).as_posix()
                     if check:
-                        problems.append(f"{skill}/references/{path.name} is a stale copy")
+                        problems.append(f"{shown} is a stale copy")
                     else:
                         path.unlink()
-                        print(f"removed  {skill}/references/{path.name}")
+                        print(f"removed  {shown}")
     return problems
 
 
@@ -193,7 +225,8 @@ def package():
         zip_path = DIST / f"{skill}.zip"
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
             for path in sorted((STUDY / skill).rglob("*")):
-                if path.is_file() and path.name not in SKIP_FILES:
+                skipped = path.name in SKIP_FILES or path.suffix == ".pyc" or SKIP_DIRS & set(path.parts)
+                if path.is_file() and not skipped:
                     zf.write(path, path.relative_to(STUDY).as_posix())
         print(f"zipped   study/dist/{zip_path.name}")
 
@@ -204,7 +237,7 @@ def main():
         "--check",
         action="store_true",
         help="change nothing; exit 1 if a copy is missing, out of date, or stale, "
-        "or a SKILL.md breaks the upload rules",
+        "a script does not compile, or a SKILL.md breaks the upload rules",
     )
     args = parser.parse_args()
 

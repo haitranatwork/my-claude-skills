@@ -54,6 +54,10 @@ The gate before any work starts: every file, link, and pasted text the user give
 **Evidence block**:
 The notes under each paragraph of a draft that give, for each sentence, its source, its location, and an exact quote. The user deletes them before submitting.
 
+**Evidence screenshot**:
+The image for one evidence block that shows each quote from an uploaded file on its page, with the quoted words highlighted.
+_Avoid_: evidence image, highlight image
+
 **Label**:
 A marker in an evidence block that says where a sentence comes from, such as the user's own experience or opinion. It needs no action.
 _Avoid_: tag
