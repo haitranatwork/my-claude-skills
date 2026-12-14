@@ -14,8 +14,9 @@ check   Checks this computer and the jobs: an unlocked screen, Pillow, Foxit Rea
         Notepad, each job's file in this folder, and screenshots that another post or
         assignment already holds. Prints "ready" when every job can run.
 take    A file job. Opens the file (a PDF in Foxit Reader; a .md or .txt file in Notepad,
-        unblocked first), maximizes the window, searches for the quote, selects it, checks
-        the selection by copying it, and saves the full screen.
+        unblocked first), maximizes the window, zooms a PDF to Fit Page so the whole page
+        shows, searches for the quote, selects it, checks the selection by copying it, and
+        saves the full screen.
 shot    A web job. Maximizes the Chrome window whose title contains TEXT and saves the full
         screen. Mark the words in the page first.
 
@@ -128,6 +129,8 @@ prototype(user32.GetWindowThreadProcessId, wt.DWORD, wt.HWND, ctypes.POINTER(wt.
 prototype(user32.GetGUIThreadInfo, wt.BOOL, wt.DWORD, ctypes.POINTER(GUITHREADINFO))
 prototype(user32.GetForegroundWindow, wt.HWND)
 prototype(user32.SetForegroundWindow, wt.BOOL, wt.HWND)
+prototype(user32.AttachThreadInput, wt.BOOL, wt.DWORD, wt.DWORD, wt.BOOL)
+prototype(user32.SetFocus, wt.HWND, wt.HWND)
 prototype(user32.BringWindowToTop, wt.BOOL, wt.HWND)
 prototype(user32.ShowWindow, wt.BOOL, wt.HWND, ctypes.c_int)
 prototype(user32.GetWindowRect, wt.BOOL, wt.HWND, ctypes.POINTER(wt.RECT))
@@ -149,12 +152,14 @@ prototype(user32.GetMonitorInfoW, wt.BOOL, wt.HANDLE, ctypes.POINTER(MONITORINFO
 prototype(kernel32.OpenProcess, wt.HANDLE, wt.DWORD, wt.BOOL, wt.DWORD)
 prototype(kernel32.QueryFullProcessImageNameW, wt.BOOL, wt.HANDLE, wt.DWORD, wt.LPWSTR, ctypes.POINTER(wt.DWORD))
 prototype(kernel32.CloseHandle, wt.BOOL, wt.HANDLE)
+prototype(kernel32.GetCurrentThreadId, wt.DWORD)
 prototype(kernel32.GlobalAlloc, ctypes.c_void_p, wt.UINT, ctypes.c_size_t)
 prototype(kernel32.GlobalLock, ctypes.c_void_p, ctypes.c_void_p)
 prototype(kernel32.GlobalUnlock, wt.BOOL, ctypes.c_void_p)
 prototype(kernel32.GlobalFree, ctypes.c_void_p, ctypes.c_void_p)
 
-WM_GETTEXT, WM_GETTEXTLENGTH, BM_CLICK = 0x000D, 0x000E, 0x00F5
+WM_GETTEXT, WM_GETTEXTLENGTH, BM_CLICK, WM_COMMAND = 0x000D, 0x000E, 0x00F5, 0x0111
+ID_EDIT_COPY = 0xE122  # Copy, the command that Foxit Reader's Ctrl+C runs
 SMTO_ABORTIFHUNG = 0x0002
 CF_UNICODETEXT = 13
 INPUT_KEYBOARD = 1
@@ -162,7 +167,7 @@ KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP = 0x0001, 0x0002
 SW_RESTORE, SW_MAXIMIZE = 9, 3
 
 KEYS = {"ctrl": 0x11, "shift": 0x10, "alt": 0x12, "enter": 0x0D, "esc": 0x1B, "home": 0x24,
-        "end": 0x23, "right": 0x27, "left": 0x25}
+        "end": 0x23, "right": 0x27, "left": 0x25, "pageup": 0x21, "pagedown": 0x22}
 EXTENDED = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E}
 
 
@@ -599,18 +604,24 @@ def page_number(page_box):
     return numbers[0], numbers[1]
 
 
-def document_area(main):
-    """The screen rectangle that shows the PDF's pages."""
-    best = None
+def page_window(main):
+    """The window that shows the PDF's pages (the largest visible FoxitDocWnd), or None."""
+    best, best_size = None, 0
     for child in child_windows(main):
         if class_name(child) == "FoxitDocWnd" and user32.IsWindowVisible(child):
             rect = rect_of(child)
             size = (rect.right - rect.left) * (rect.bottom - rect.top)
-            if size > 0 and (best is None or size > best[0]):
-                best = (size, (rect.left, rect.top, rect.right, rect.bottom))
-    if best:
-        return best[1]
-    rect = rect_of(main)
+            if size > best_size:
+                best, best_size = child, size
+    return best
+
+
+def document_area(main):
+    """The screen rectangle that shows the PDF's pages."""
+    page = page_window(main)
+    rect = rect_of(page or main)
+    if page:
+        return rect.left, rect.top, rect.right, rect.bottom
     height = rect.bottom - rect.top
     return rect.left, rect.top + height // 6, rect.right, rect.bottom - height // 16
 
@@ -636,6 +647,12 @@ def open_pdf(path):
             return main
         time.sleep(0.3)
     raise Problem("Foxit Reader did not open", f"{path.name} did not open in Foxit Reader")
+
+
+def fit_page(main):
+    """Zoom Foxit Reader to Fit Page (Ctrl+0), so one whole page fits on the screen."""
+    keys(main, "ctrl+0")
+    time.sleep(1.0)  # the pages draw at the new zoom
 
 
 def foxit_find(main, find, text):
@@ -681,8 +698,70 @@ def foxit_next(main, find):
     return "found"
 
 
+def focus_page(main):
+    """Put the keyboard focus on the pages, where Foxit Reader's page keys work. A click would change the
+    selection, and Esc clears it in a Foxit Reader that has just started."""
+    page = page_window(main)
+    thread, mine = user32.GetWindowThreadProcessId(main, None), kernel32.GetCurrentThreadId()
+    if page and user32.AttachThreadInput(mine, thread, True):
+        try:
+            user32.SetFocus(page)  # works only while this thread shares Foxit Reader's input
+        finally:
+            user32.AttachThreadInput(mine, thread, False)
+        time.sleep(0.2)
+    if not page or focused_control(main) != page:
+        raise Problem("focus lost", "the keyboard focus did not reach Foxit Reader's pages; run the job again")
+
+
+def show_whole_page(main, pages):
+    """Show the page with the quote from its top, so the screen holds the whole page.
+
+    The search moves a quote that sits low on a page to the middle of the screen, which shows the bottom
+    of its page and the top of the next one. One page on and back again (back and on, from the last
+    page) shows the page from its top."""
+    shown = page_number(pages)
+    if not shown or shown[1] < 2:
+        return
+    focus_page(main)
+    there, back = ("ctrl+pagedown", "ctrl+pageup") if shown[0] < shown[1] else ("ctrl+pageup", "ctrl+pagedown")
+    keys(main, there)
+    if page_once(pages, lambda now: now not in (None, shown)) == shown:
+        return  # the page keys did nothing: keep the view the search left
+    keys(main, back)
+    now = page_once(pages, lambda now: now == shown)
+    if now != shown:
+        raise Problem("page moved", f"Foxit Reader shows page {now[0] if now else '?'}, not page {shown[0]} with "
+                                    "the quote; run the job again")
+    time.sleep(0.5)  # the page draws
+
+
+def page_once(pages, wanted, wait=3.0):
+    """What the page box shows once wanted(it) holds, or after wait seconds."""
+    began = time.time()
+    while True:
+        now = page_number(pages)
+        if wanted(now) or time.time() - began > wait:
+            return now
+        time.sleep(0.1)
+
+
+def foxit_copy(main):
+    """Copy Foxit Reader's selection and return it, or "" when nothing was copied.
+
+    Foxit Reader's Copy command copies the selection on the page wherever the keyboard focus is, even in
+    the find box, where the search leaves it. Esc to leave the find box would clear the selection in a
+    Foxit Reader that has just started."""
+    set_clipboard(SENTINEL)
+    result = ctypes.c_size_t()
+    user32.SendMessageTimeoutW(main, WM_COMMAND, ID_EDIT_COPY, 0, SMTO_ABORTIFHUNG, 3000, ctypes.byref(result))
+    time.sleep(0.4)
+    copied = get_clipboard()
+    return "" if copied in (None, SENTINEL) else copied
+
+
 def take_pdf(job, path):
     main = open_pdf(path)
+    fit_page(main)
     find, pages = foxit_boxes(main)
     if not find:
         raise Problem("find box not found", "this Foxit Reader has no find box where the helper looks; "
@@ -707,10 +786,9 @@ def take_pdf(job, path):
             shown = page_number(pages)
             break
         shown = page_number(pages)
-    image = capture(main)  # before Esc, which puts an older search back in the find box
-    keys(main, "esc")
-    time.sleep(0.4)
-    copied = copy_selection(main)
+    show_whole_page(main, pages)
+    image = capture(main)
+    copied = foxit_copy(main)
     if not same_text(copied, job["quote"]):
         where = keep_for_look(image, job)
         got = " ".join(copied.split())[:300] if copied else "nothing"

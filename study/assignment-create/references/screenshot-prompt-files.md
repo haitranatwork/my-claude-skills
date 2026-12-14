@@ -2,7 +2,7 @@
 
 # Evidence screenshots for {{name}}: files
 
-Claude Code: take the evidence screenshots listed under "Jobs" on this Windows computer. Each one is a full-screen picture of one quote selected in the user's own file, a PDF in Foxit Reader or a .md or .txt file in Notepad, saved as `screenshots\screenshot-NN.png` in the user's resources folder. The helper at the end of this file does each job: it opens the file, searches for the quote, selects it, checks the selection by copying it, and saves the screen.
+Claude Code: take the evidence screenshots listed under "Jobs" on this Windows computer. Each one is a full-screen picture of one quote selected in the user's own file, a PDF in Foxit Reader or a .md or .txt file in Notepad, saved as `screenshots\screenshot-NN.png` in the user's resources folder. The helper at the end of this file does each job: it opens the file, zooms a PDF to Fit Page so the whole page shows, searches for the quote, selects it, checks the selection by copying it, and saves the screen.
 
 Run every command in the user's resources folder, the folder that holds the course files, where the user starts you. When the folder you run in does not hold the files the jobs name, ask the user for the resources folder first. In the commands, PROMPT stands for the full path of this file in double quotes. Use `py` in place of `python` when `python` is not found.
 
@@ -16,7 +16,7 @@ Run every command in the user's resources folder, the folder that holds the cour
 
    It prints the path of the saved helper. HELPER stands for that path in double quotes.
 2. **Check.** Run `python HELPER check PROMPT`. This step is done when it prints `ready`. Settle each `problem:` line, then check again: install Pillow as the line says, or ask the user to unlock the screen, to put a missing file in the resources folder, or whether to replace a screenshot that another post or assignment holds. When the user agrees to replace one, add `--replace` to that job's command.
-3. **Take the screenshots.** Tell the user that the helper works the keyboard and the screen for about ten seconds a job, so the mouse and keyboard stay free until your report. Then run `python HELPER take PROMPT N` for each job N, in order. Each run prints `saved ...` or `problem: ...`. After `focus lost` or `clipboard busy`, run the job once more; after `screen locked`, once the user has unlocked the screen. Every other problem goes in the report as it is.
+3. **Take the screenshots.** Tell the user that the helper works the keyboard and the screen for about ten seconds a job, so the mouse and keyboard stay free until your report. Then run `python HELPER take PROMPT N` for each job N, in order. Each run prints `saved ...` or `problem: ...`. After `focus lost`, `page moved`, or `clipboard busy`, run the job once more; after `screen locked`, once the user has unlocked the screen. Every other problem goes in the report as it is.
 4. **Report.** This step is done when each job is saved or has a problem that a second run did not fix. Give the user a table of the jobs: job, screenshot, file, and `saved` or the problem. Under it, say for each problem what the user can do, such as taking that screenshot by hand. For `selection differs`, open the screen picture the line names and say what was selected instead. The files stay open in Foxit Reader and Notepad for the user to look at.
 
 ## Jobs
