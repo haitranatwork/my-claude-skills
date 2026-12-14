@@ -25,7 +25,7 @@ These folders hold the source. To see or change what a skill does, read and edit
 
 Each later skill reuses what the user already sent in the chat, and what earlier runs delivered, such as the post file or an earlier reply: see the "Inputs carry over within a chat" paragraph in its Inputs section. When a skill's inputs or deliverables change, update that paragraph in the skills after it in the sequence. A new skill that joins a sequence gets the same paragraph.
 
-**Build.** `study/build.py` builds the family skills. It copies each family's shared rules from `study/shared/<family>/` into each skill's `references/`, and its shared script `evidence_screenshots.py` into `scripts/`. It checks each `SKILL.md` against claude.ai's upload rules and each script for syntax errors, and writes one zip per skill to `study/dist/` (untracked) for the user to upload. Its `SKILLS` table lists the built skills and the shared files each one gets.
+**Build.** `study/build.py` builds the family skills. It copies each family's shared rules from `study/shared/<family>/` into each skill's `references/`, and its shared scripts into `scripts/`: `evidence_screenshots.py`, which runs on claude.ai, and `evidence_helper.py`, which the screenshot prompts carry to the user's Windows computer. It checks each `SKILL.md` against claude.ai's upload rules and each script for syntax errors, and writes one zip per skill to `study/dist/` (untracked) for the user to upload. Its `SKILLS` table lists the built skills and the shared files each one gets.
 
 - Edit a rule or a script in `study/shared/<family>/`. In a family skill, every file in `references/` and `scripts/` is a copy that the next build overwrites.
 - Keep a change made for one family inside that family's folder.
@@ -33,7 +33,7 @@ Each later skill reuses what the user already sent in the chat, and what earlier
 
 **Vocabulary.** `study/GLOSSARY.md` holds the study terms and the words to avoid. Read it before writing or rewording study skill text.
 
-**Decisions.** `study/docs/adr/` records why the skills are split by task, built by a script, and kept as separate families. Read it before changing that structure.
+**Decisions.** `study/docs/adr/` records why the skills are split by task, built by a script, and kept as separate families, and why evidence screenshots are taken on the user's computer. Read it before changing that structure.
 
 ## `ai-sdlc/`
 

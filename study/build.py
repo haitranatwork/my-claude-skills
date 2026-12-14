@@ -37,6 +37,7 @@ SKILLS = {
         "resource-check.md", "rubric.md", "strong-post.md", "top-band-standard.md",
         "sources.md", "evidence-blocks.md", "personal-examples.md",
         "language.md", "voice-sample.md", "apa7.md", "evidence_screenshots.py",
+        "evidence_helper.py", "screenshot-prompt-files.md", "screenshot-prompt-web.md",
     ]),
     "forum-post-review": ("forum", [
         "resource-check.md", "rubric.md", "strong-post.md", "top-band-standard.md",
@@ -49,11 +50,13 @@ SKILLS = {
     "forum-post-reply": ("forum", [
         "resource-check.md", "sources.md", "evidence-blocks.md", "personal-examples.md",
         "language.md", "voice-sample.md", "apa7.md", "evidence_screenshots.py",
+        "evidence_helper.py", "screenshot-prompt-files.md", "screenshot-prompt-web.md",
     ]),
     "assignment-create": ("assignment", [
         "resource-check.md", "rubric.md", "strong-assignment.md", "top-band-standard.md",
         "sources.md", "evidence-blocks.md", "personal-examples.md",
         "language.md", "voice-sample.md", "apa7.md", "evidence_screenshots.py",
+        "evidence_helper.py", "screenshot-prompt-files.md", "screenshot-prompt-web.md",
     ]),
     "assignment-review": ("assignment", [
         "resource-check.md", "rubric.md", "strong-assignment.md", "top-band-standard.md",

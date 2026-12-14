@@ -55,8 +55,16 @@ The gate before any work starts: every file, link, and pasted text the user give
 The notes under each paragraph of a draft that give, for each sentence, its source, its location, and an exact quote. The user deletes them before submitting.
 
 **Evidence screenshot**:
-The image for one evidence block that shows each quote from an uploaded file on its page, with the quoted words highlighted.
+A full-screen picture, taken on the user's computer, of one quote from an evidence entry selected in the user's own file, or of the words an entry points to marked on a web page.
 _Avoid_: evidence image, highlight image
+
+**Screenshot prompt**:
+A Markdown file delivered with a draft that Claude Code follows on the user's computer to take the draft's evidence screenshots.
+_Avoid_: screenshot script, instructions file
+
+**Resources folder**:
+The folder on the user's computer that holds a unit's course files. Its `screenshots` folder holds the evidence screenshots.
+_Avoid_: resources directory
 
 **Label**:
 A marker in an evidence block that says where a sentence comes from, such as the user's own experience or opinion. It needs no action.

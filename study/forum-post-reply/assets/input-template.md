@@ -10,7 +10,12 @@ Copy this, fill in what you have, and paste it into a new chat. Leave a field bl
 ```
 
 ## Course material (paste the text with page numbers, or upload the files)
-Claude opens every item before it starts, and stops if any one cannot be read. If you upload a file or paste the text of a source (the book, or a page you also give as a link), Claude reads only your copy: it does not search the internet for that source or open its link. For a video, add its transcript. For a page on the course site, or anything else behind a login, paste the text or upload the file. Uploading is better: for a PDF, Word, or PowerPoint file, Claude also makes evidence screenshots, which are pictures of each quote highlighted on its page.
+Claude opens every item before it starts, and stops if any one cannot be read. If you upload a file or paste the text of a source (the book, or a page you also give as a link), Claude reads only your copy: it does not search the internet for that source or open its link. For a video, add its transcript. For a page on the course site, or anything else behind a login, paste the text or upload the file. Uploading is better: upload the PDF, .md, or .txt files from your resources folder, with their names unchanged, and Claude also writes screenshot prompts. You run them in Claude Code on your computer, and it saves a screenshot of each quote selected in its file.
+```
+
+```
+
+## Last screenshot number (optional: the highest screenshot-NN in your resources\screenshots folder, such as 12; leave blank when this chat already made screenshots, or when there are none)
 ```
 
 ```
