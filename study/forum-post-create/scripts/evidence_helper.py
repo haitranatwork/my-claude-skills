@@ -12,13 +12,15 @@ Usage:
     python evidence_helper.py take PROMPT N [--replace]
     python evidence_helper.py shot PROMPT N --title TEXT [--replace]
 
-check   Checks this computer and the jobs: an unlocked screen, Pillow, Foxit Reader,
-        Notepad, each job's file in this folder, and screenshots that another post or
-        assignment already holds. Prints "ready" when every job can run.
-take    A file job. Opens the file (a PDF in Foxit Reader; a .md or .txt file in Notepad,
-        unblocked first), maximizes the window, zooms a PDF to Fit Page so the whole page
-        shows, searches for the quote, selects it, checks the selection by copying it, and
-        saves the full screen.
+check   Checks this computer and the jobs: an unlocked screen, Pillow, Chrome and pypdfium2
+        for PDF files, Notepad for .md and .txt files, each job's file in this folder, and
+        screenshots that another post or assignment already holds. Prints "ready" when every
+        job can run.
+take    A file job. A PDF: finds the quote in the file, opens the file in a new Chrome window
+        at the quote's page, zoomed so the whole page shows, selects the quote with the mouse,
+        checks the selection by copying it, saves the full screen, and closes the window.
+        A .md or .txt file: unblocks it, opens it in Notepad, searches for the quote, selects
+        it, checks the selection by copying it, and saves the full screen.
 shot    A web job. Maximizes the Chrome window whose title contains TEXT and saves the full
         screen. Mark the words in the page first.
 
@@ -53,24 +55,31 @@ try:
 except ImportError:
     Image = None
 
+try:
+    import pypdfium2
+    import pypdfium2.raw as pdfium
+except ImportError:
+    pypdfium2 = None
+
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
-# Per-monitor DPI awareness, so window rectangles and screen pixels use the same units.
+# Per-monitor DPI awareness, so window rectangles, screen pixels, and the mouse use the same units.
 try:
     user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 except (AttributeError, OSError):
     user32.SetProcessDPIAware()
 
-FOXIT = {"foxitreader.exe", "foxitpdfreader.exe", "foxitphantompdf.exe", "foxitpdfeditor.exe"}
+CHROME = {"chrome.exe"}
 NOTEPAD = {"notepad.exe"}
 BROWSERS = {"chrome.exe", "msedge.exe"}
 TEXT_FILES = {".md", ".txt"}
 SET_KEY = "Evidence-Set"        # PNG text field: the post or assignment a screenshot belongs to
 SEARCH_LIMIT = 120              # characters put in Notepad's find box, which keeps 127
-SEARCH_WAIT = 60                # seconds Foxit Reader may take to search a long PDF
+PAGE_WAIT = 60                  # seconds Chrome may take to open a long PDF and draw the page
+EDGE_TOLERANCE = 4              # how far a screen pixel may be from the color of the page's edge
+COPY_ALLOWED = 0x10             # the bit of a PDF's permissions that lets Chrome copy its text
 SENTINEL = "\u2063evidence-helper\u2063"
-PAGE_TEXT = re.compile(r"\((\d+)\s*/\s*(\d+)\)|(\d+)\s*/\s*(\d+)")
 
 
 class Problem(Exception):
@@ -108,39 +117,27 @@ class MONITORINFO(ctypes.Structure):
     _fields_ = [("cbSize", wt.DWORD), ("rcMonitor", wt.RECT), ("rcWork", wt.RECT), ("dwFlags", wt.DWORD)]
 
 
-class GUITHREADINFO(ctypes.Structure):
-    _fields_ = [("cbSize", wt.DWORD), ("flags", wt.DWORD), ("hwndActive", wt.HWND), ("hwndFocus", wt.HWND),
-                ("hwndCapture", wt.HWND), ("hwndMenuOwner", wt.HWND), ("hwndMoveSize", wt.HWND),
-                ("hwndCaret", wt.HWND), ("rcCaret", wt.RECT)]
-
-
 def prototype(function, restype, *argtypes):
     function.restype = restype
     function.argtypes = list(argtypes)
 
 
 prototype(user32.EnumWindows, wt.BOOL, WNDENUMPROC, wt.LPARAM)
-prototype(user32.EnumChildWindows, wt.BOOL, wt.HWND, WNDENUMPROC, wt.LPARAM)
-prototype(user32.GetParent, wt.HWND, wt.HWND)
 prototype(user32.GetWindowTextLengthW, ctypes.c_int, wt.HWND)
 prototype(user32.GetWindowTextW, ctypes.c_int, wt.HWND, wt.LPWSTR, ctypes.c_int)
 prototype(user32.GetClassNameW, ctypes.c_int, wt.HWND, wt.LPWSTR, ctypes.c_int)
 prototype(user32.IsWindowVisible, wt.BOOL, wt.HWND)
 prototype(user32.IsIconic, wt.BOOL, wt.HWND)
 prototype(user32.GetWindowThreadProcessId, wt.DWORD, wt.HWND, ctypes.POINTER(wt.DWORD))
-prototype(user32.GetGUIThreadInfo, wt.BOOL, wt.DWORD, ctypes.POINTER(GUITHREADINFO))
 prototype(user32.GetForegroundWindow, wt.HWND)
 prototype(user32.SetForegroundWindow, wt.BOOL, wt.HWND)
-prototype(user32.AttachThreadInput, wt.BOOL, wt.DWORD, wt.DWORD, wt.BOOL)
-prototype(user32.SetFocus, wt.HWND, wt.HWND)
 prototype(user32.BringWindowToTop, wt.BOOL, wt.HWND)
 prototype(user32.ShowWindow, wt.BOOL, wt.HWND, ctypes.c_int)
 prototype(user32.GetWindowRect, wt.BOOL, wt.HWND, ctypes.POINTER(wt.RECT))
-prototype(user32.SendMessageTimeoutW, ctypes.c_ssize_t, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM,
-          wt.UINT, wt.UINT, ctypes.POINTER(ctypes.c_size_t))
 prototype(user32.PostMessageW, wt.BOOL, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
 prototype(user32.SendInput, wt.UINT, wt.UINT, ctypes.POINTER(INPUT), ctypes.c_int)
 prototype(user32.MapVirtualKeyW, wt.UINT, wt.UINT, wt.UINT)
+prototype(user32.SetCursorPos, wt.BOOL, ctypes.c_int, ctypes.c_int)
 prototype(user32.OpenClipboard, wt.BOOL, wt.HWND)
 prototype(user32.CloseClipboard, wt.BOOL)
 prototype(user32.EmptyClipboard, wt.BOOL)
@@ -154,18 +151,16 @@ prototype(user32.GetMonitorInfoW, wt.BOOL, wt.HANDLE, ctypes.POINTER(MONITORINFO
 prototype(kernel32.OpenProcess, wt.HANDLE, wt.DWORD, wt.BOOL, wt.DWORD)
 prototype(kernel32.QueryFullProcessImageNameW, wt.BOOL, wt.HANDLE, wt.DWORD, wt.LPWSTR, ctypes.POINTER(wt.DWORD))
 prototype(kernel32.CloseHandle, wt.BOOL, wt.HANDLE)
-prototype(kernel32.GetCurrentThreadId, wt.DWORD)
 prototype(kernel32.GlobalAlloc, ctypes.c_void_p, wt.UINT, ctypes.c_size_t)
 prototype(kernel32.GlobalLock, ctypes.c_void_p, ctypes.c_void_p)
 prototype(kernel32.GlobalUnlock, wt.BOOL, ctypes.c_void_p)
 prototype(kernel32.GlobalFree, ctypes.c_void_p, ctypes.c_void_p)
 
-WM_GETTEXT, WM_GETTEXTLENGTH, BM_CLICK, WM_COMMAND = 0x000D, 0x000E, 0x00F5, 0x0111
-ID_EDIT_COPY = 0xE122  # Copy, the command that Foxit Reader's Ctrl+C runs
-SMTO_ABORTIFHUNG = 0x0002
+WM_CLOSE = 0x0010
 CF_UNICODETEXT = 13
-INPUT_KEYBOARD = 1
+INPUT_MOUSE, INPUT_KEYBOARD = 0, 1
 KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP = 0x0001, 0x0002
+MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 0x0002, 0x0004
 SW_RESTORE, SW_MAXIMIZE = 9, 3
 
 KEYS = {"ctrl": 0x11, "shift": 0x10, "alt": 0x12, "enter": 0x0D, "esc": 0x1B, "home": 0x24,
@@ -223,39 +218,6 @@ def top_windows(processes):
     return found
 
 
-def child_windows(hwnd):
-    found = []
-
-    def callback(child, _):
-        found.append(child)
-        return True
-
-    user32.EnumChildWindows(hwnd, WNDENUMPROC(callback), 0)
-    return found
-
-
-def control_text(hwnd):
-    """A control's text, read without waiting on a busy window."""
-    result = ctypes.c_size_t()
-    if not user32.SendMessageTimeoutW(hwnd, WM_GETTEXTLENGTH, 0, 0, SMTO_ABORTIFHUNG, 500, ctypes.byref(result)):
-        return ""
-    buffer = ctypes.create_unicode_buffer(result.value + 1)
-    address = ctypes.cast(buffer, ctypes.c_void_p).value
-    if not user32.SendMessageTimeoutW(hwnd, WM_GETTEXT, result.value + 1, address, SMTO_ABORTIFHUNG, 500,
-                                      ctypes.byref(result)):
-        return ""
-    return buffer.value
-
-
-def focused_control(hwnd):
-    """The control with the keyboard focus in hwnd's thread, or None."""
-    info = GUITHREADINFO()
-    info.cbSize = ctypes.sizeof(GUITHREADINFO)
-    if user32.GetGUIThreadInfo(user32.GetWindowThreadProcessId(hwnd, None), ctypes.byref(info)):
-        return info.hwndFocus
-    return None
-
-
 def locked():
     desktop = user32.OpenInputDesktop(0, False, 0x0100)  # DESKTOP_SWITCHDESKTOP fails while the screen is locked
     if not desktop:
@@ -280,7 +242,7 @@ def bring_to_front(hwnd):
 
 
 def guard(hwnd):
-    """Keys go only to hwnd: bring it back to the front, or stop."""
+    """Keys and clicks go only to hwnd: bring it back to the front, or stop."""
     if locked():
         raise Problem("screen locked", "unlock the screen, then run the job again")
     if user32.GetForegroundWindow() != hwnd and not bring_to_front(hwnd):
@@ -288,7 +250,7 @@ def guard(hwnd):
                                     "then run the job again")
 
 
-# --- keyboard and clipboard -----------------------------------------------------
+# --- keyboard, mouse, and clipboard ------------------------------------------------
 
 def press(events):
     """Send (virtual key, key up) pairs, with scan codes, which Notepad needs."""
@@ -315,6 +277,31 @@ def keys(hwnd, spec, times=1):
         press(events)
         left -= batch
         time.sleep(0.15)
+
+
+def mouse_button(down):
+    item = INPUT()
+    item.type = INPUT_MOUSE
+    item.u.mi = MOUSEINPUT(0, 0, 0, MOUSEEVENTF_LEFTDOWN if down else MOUSEEVENTF_LEFTUP, 0, 0)
+    user32.SendInput(1, ctypes.byref(item), ctypes.sizeof(INPUT))
+
+
+def drag(hwnd, start, end):
+    """Hold the left mouse button from one screen point to another in hwnd, as a person selects text."""
+    guard(hwnd)
+    user32.SetCursorPos(*start)
+    time.sleep(0.15)
+    mouse_button(True)
+    try:
+        time.sleep(0.15)
+        for step in range(1, 13):
+            user32.SetCursorPos(round(start[0] + (end[0] - start[0]) * step / 12),
+                                round(start[1] + (end[1] - start[1]) * step / 12))
+            time.sleep(0.03)
+        time.sleep(0.15)
+    finally:
+        mouse_button(False)
+    time.sleep(0.4)
 
 
 def open_clipboard():
@@ -373,11 +360,14 @@ def copy_selection(hwnd):
 QUOTE_MARKS = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'", "\u2032": "'",
                              "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u201f": '"', "\u2033": '"',
                              "\u2013": "-", "\u2014": "-", "\u2212": "-"})
+# Marks that a PDF reader may leave in place of a hyphen that breaks a word at a line end.
+LINE_END_HYPHENS = {"\u00ad", "\u0002", "\ufffe"}
 
 
 def squash(text):
     """Text in one form for comparing a selection with a quote."""
-    text = unicodedata.normalize("NFKC", text).replace("\u00ad", "").translate(QUOTE_MARKS)
+    text = unicodedata.normalize("NFKC", text).translate(QUOTE_MARKS)
+    text = "".join(ch for ch in text if ch not in LINE_END_HYPHENS and ch != "\u200b")
     return " ".join(text.split())
 
 
@@ -387,17 +377,6 @@ def same_text(copied, quote):
         return True
     # A hyphen that only breaks a word at a line end may be kept or dropped by a copy.
     return a.replace("- ", "").replace("-", "") == b.replace("- ", "").replace("-", "")
-
-
-def quote_variants(quote):
-    """The quote as given, then with curly quote marks, then with straight ones."""
-    curly = re.sub(r"(^|[\s(\[])\"", "\\1\u201c", quote).replace('"', "\u201d").replace("'", "\u2019")
-    straight = quote.translate(str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'}))
-    found = []
-    for text in (quote, curly, straight):
-        if text not in found:
-            found.append(text)
-    return found
 
 
 def quote_pattern(quote):
@@ -435,16 +414,22 @@ def closest_text(text, quote):
 
 # --- screenshots ----------------------------------------------------------------
 
-def capture(hwnd):
-    """The full screen that shows hwnd, as an image."""
+def monitor_box(hwnd):
+    """The screen rectangle (left, top, right, bottom) of the monitor that shows hwnd."""
     monitor = user32.MonitorFromWindow(hwnd, 2)  # MONITOR_DEFAULTTONEAREST
     info = MONITORINFO()
     info.cbSize = ctypes.sizeof(MONITORINFO)
     user32.GetMonitorInfoW(monitor, ctypes.byref(info))
     box = info.rcMonitor
+    return box.left, box.top, box.right, box.bottom
+
+
+def capture(hwnd):
+    """The full screen that shows hwnd, as an image."""
+    box = monitor_box(hwnd)
     guard(hwnd)
     time.sleep(0.3)
-    return grab((box.left, box.top, box.right, box.bottom))
+    return grab(box)
 
 
 def grab(box):
@@ -522,7 +507,148 @@ def find_file(name, folder):
     raise Problem("file not found", f"no file named \"{name}\" in {folder} or the folders under it")
 
 
-# --- Foxit Reader -----------------------------------------------------------------
+# --- PDF files: where the quote sits -------------------------------------------------
+#
+# Chrome shows PDFs with PDFium, so pypdfium2, which wraps PDFium too, reads the file's
+# characters, their boxes, and the page's shape as Chrome will show them.
+
+class PdfQuote:
+    """Where a quote sits in a PDF, and how Chrome shows its page."""
+
+    def __init__(self, page, pages, size, first, last, edges, copy):
+        self.page, self.pages = page, pages  # the page's number (the first page is 1), the number of pages
+        self.size = size                     # the page's width and height in points, as shown
+        self.first, self.last = first, last  # where a selection of the quote starts and ends (see
+        #                                      char_point), as fractions of the shown page's width and height
+        self.edges = edges                   # the colors of the page's left and right edges
+        self.copy = copy                     # whether the PDF lets Chrome copy its text
+
+
+def page_chars(textpage):
+    """The page's characters, one per character index, as PDFium reads them."""
+    codes = (pdfium.FPDFText_GetUnicode(textpage, index) for index in range(pdfium.FPDFText_CountChars(textpage)))
+    return [chr(code) if code < 0x110000 else "\ufffd" for code in codes]
+
+
+def quote_span(chars, quote):
+    """The indexes of the quote's first and last characters in a page's characters, or None.
+
+    Spaces and line breaks do not count, so the quote may wrap across lines. A hyphen that breaks a
+    word at a line end may be in the quote or not."""
+    wanted = "".join(squash(quote).split())
+    if not wanted:
+        return None
+    for keep_hyphens in (True, False):
+        text, owner_of = [], []
+        for index, ch in enumerate(chars):
+            if ch in LINE_END_HYPHENS or (ch == "-" and line_ends_after(chars, index)):
+                if not keep_hyphens:
+                    continue
+                ch = "-"
+            for part in unicodedata.normalize("NFKC", ch).translate(QUOTE_MARKS):
+                if not part.isspace():
+                    text.append(part)
+                    owner_of.append(index)
+        start = "".join(text).find(wanted)
+        if start >= 0:
+            return owner_of[start], owner_of[start + len(wanted) - 1]
+    return None
+
+
+def line_ends_after(chars, index):
+    """Whether only spaces stand between the character at index and a line break."""
+    for ch in chars[index + 1:index + 4]:
+        if ch in "\r\n":
+            return True
+        if not ch.isspace():
+            return False
+    return False
+
+
+def char_point(textpage, index, share):
+    """A point in a character, in the page's points: share of the way across the width it takes on its
+    line, at the middle of its glyph's height.
+
+    Chrome ends a selection at the side of the character nearer the mouse, so 0.25 starts a selection
+    just before the character and 0.75 ends one just after it, even a pixel off."""
+    left, right, bottom, top = ctypes.c_double(), ctypes.c_double(), ctypes.c_double(), ctypes.c_double()
+    if not pdfium.FPDFText_GetCharBox(textpage, index, ctypes.byref(left), ctypes.byref(right),
+                                      ctypes.byref(bottom), ctypes.byref(top)):
+        raise Problem("quote not placed", "PDFium gives no box for a character of the quote; take this "
+                                          "screenshot by hand")
+    start, end = left.value, right.value
+    line = pdfium.FS_RECTF()
+    if pdfium.FPDFText_GetLooseCharBox(textpage, index, ctypes.byref(line)) and line.right > line.left:
+        start, end = line.left, line.right
+    return start + share * (end - start), (bottom.value + top.value) / 2
+
+
+def shown_at(page, size, point):
+    """Where a point of the page shows, as fractions of the shown page's width and height."""
+    width = 100000
+    height = max(1, round(width * size[1] / size[0]))
+    x, y = ctypes.c_int(), ctypes.c_int()
+    pdfium.FPDF_PageToDevice(page, 0, 0, width, height, 0, point[0], point[1], ctypes.byref(x), ctypes.byref(y))
+    return x.value / width, y.value / height
+
+
+def edge_colors(page, size):
+    """The colors of the page's left and right edges, drawn on white as Chrome draws a page."""
+    width = 80
+    height = max(10, round(width * size[1] / size[0]))
+    bitmap = pdfium.FPDFBitmap_Create(width, height, 0)
+    try:
+        pdfium.FPDFBitmap_FillRect(bitmap, 0, 0, width, height, 0xFFFFFFFF)
+        pdfium.FPDF_RenderPageBitmap(bitmap, page, 0, 0, width, height, 0, 0)
+        stride = pdfium.FPDFBitmap_GetStride(bitmap)
+        data = ctypes.string_at(pdfium.FPDFBitmap_GetBuffer(bitmap), stride * height)
+    finally:
+        pdfium.FPDFBitmap_Destroy(bitmap)
+    image = Image.frombuffer("RGB", (width, height), data, "raw", "BGRX", stride, 1)
+
+    def median(x):
+        column = [image.getpixel((x, y)) for y in range(height // 10, height - height // 10)]
+        return tuple(sorted(channel)[len(channel) // 2] for channel in zip(*column))
+
+    return median(0), median(width - 1)
+
+
+def find_pdf_quote(path, quote, hint):
+    """Find the quote in the PDF, from the page the job gives outward: a PdfQuote. Raise Problem."""
+    try:
+        document = pypdfium2.PdfDocument(str(path))
+    except Exception as error:
+        raise Problem("PDF not readable", f"{path.name} could not be opened: {error}")
+    try:
+        count = len(document)
+        start = min(max(int(hint or 1) - 1, 0), max(count - 1, 0))
+        hint_text = ""
+        for index in sorted(range(count), key=lambda number: (abs(number - start), number)):
+            page = document[index]
+            textpage = pdfium.FPDFText_LoadPage(page.raw)
+            try:
+                chars = page_chars(textpage)
+                span = quote_span(chars, quote)
+                if span is None:
+                    if index == start:
+                        hint_text = "".join(" " if ch in "\r\n" else ch for ch in chars)
+                    continue
+                size = (pdfium.FPDF_GetPageWidthF(page.raw), pdfium.FPDF_GetPageHeightF(page.raw))
+                first = shown_at(page.raw, size, char_point(textpage, span[0], 0.25))
+                last = shown_at(page.raw, size, char_point(textpage, span[1], 0.75))
+                copy = bool(pdfium.FPDF_GetDocPermissions(document.raw) & COPY_ALLOWED)
+                return PdfQuote(index + 1, count, size, first, last, edge_colors(page.raw, size), copy)
+            finally:
+                pdfium.FPDFText_ClosePage(textpage)
+                page.close()
+    finally:
+        document.close()
+    near = closest_text(hint_text, quote)
+    raise Problem("quote not found", f"{path.name} does not hold the quote"
+                  + (f". Closest text on page {start + 1}: \"{near}\"" if near else ""))
+
+
+# --- PDF files in Chrome ---------------------------------------------------------------
 
 def registry_value(root, key, name=""):
     try:
@@ -532,23 +658,19 @@ def registry_value(root, key, name=""):
         return None
 
 
-def find_foxit():
+def find_chrome():
     commands = []
-    for prog_id in ("FoxitPDFReader.Document", "FoxitReader.Document", "FoxitPDFEditor.Document",
-                    "FoxitPhantomPDF.Document"):
-        commands.append(registry_value(winreg.HKEY_CLASSES_ROOT, prog_id + r"\shell\open\command"))
-    for exe in ("FoxitPDFReader.exe", "FoxitReader.exe"):
-        for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
-            for base in (r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths",
-                         r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths"):
-                commands.append(registry_value(root, base + "\\" + exe))
-    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
+    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        for base in (r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths",
+                     r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths"):
+            commands.append(registry_value(root, base + r"\chrome.exe"))
+    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), os.environ.get("LOCALAPPDATA")):
         if base:
-            commands.append(os.path.join(base, r"Foxit Software\Foxit PDF Reader\FoxitPDFReader.exe"))
-            commands.append(os.path.join(base, r"Foxit Software\Foxit Reader\FoxitReader.exe"))
+            commands.append(os.path.join(base, r"Google\Chrome\Application\chrome.exe"))
     for command in commands:
         if not command:
             continue
+        command = os.path.expandvars(command)
         match = re.match(r'\s*"([^"]+)"|\s*(\S+\.exe)', command, re.I)
         exe = (match.group(1) or match.group(2)) if match else command
         if os.path.isfile(exe):
@@ -556,248 +678,153 @@ def find_foxit():
     return None
 
 
-def foxit_window():
-    for hwnd in top_windows(FOXIT):
-        if class_name(hwnd) != "#32770" and "foxit" in window_text(hwnd).lower():
-            return hwnd
-    return None
+def browser_windows():
+    """Chrome's browser windows, front to back."""
+    found = []
+    for hwnd in top_windows(CHROME):
+        rect = rect_of(hwnd)
+        if class_name(hwnd) == "Chrome_WidgetWin_1" and window_text(hwnd) \
+                and rect.right - rect.left > 300 and rect.bottom - rect.top > 200:
+            found.append(hwnd)
+    return found
 
 
-def foxit_dialog():
-    """Foxit Reader's message box, such as "No matches were found": (hwnd, its text), or None."""
-    for hwnd in top_windows(FOXIT):
-        if class_name(hwnd) == "#32770":
-            text = " ".join(control_text(child) for child in child_windows(hwnd) if class_name(child) == "Static")
-            return hwnd, " ".join(text.split())
-    return None
-
-
-def dismiss(dialog):
-    """Press the OK button of a Foxit Reader message box."""
-    for child in child_windows(dialog):
-        if class_name(child) == "Button" and window_text(child).replace("&", "").strip().lower() == "ok":
-            user32.PostMessageW(child, BM_CLICK, 0, 0)
-            time.sleep(0.6)
-            return
-    raise Problem("Foxit Reader message", "a message box with no OK button is open; close it, "
-                                          "then run the job again")
-
-
-def foxit_boxes(main):
-    """Foxit Reader's find box (the rightmost text box in the ribbon) and page box (in the status bar)."""
-    find, page = None, None
-    for child in child_windows(main):
-        if class_name(child) != "Edit" or not user32.IsWindowVisible(child):
-            continue
-        parent = class_name(user32.GetParent(child))
-        if parent.startswith("BCGPRibbonStatusBar"):
-            page = page or child
-        elif parent.startswith("BCGPRibbonBar") and (find is None or rect_of(child).left > rect_of(find).left):
-            find = child
-    return find, page
-
-
-def page_number(page_box):
-    """(page index, page count) from Foxit Reader's page box, such as "12 / 340" or "xii (12 / 340)"."""
-    match = PAGE_TEXT.search(control_text(page_box)) if page_box else None
-    if not match:
-        return None
-    numbers = [int(value) for value in match.groups() if value]
-    return numbers[0], numbers[1]
-
-
-def page_window(main):
-    """The window that shows the PDF's pages (the largest visible FoxitDocWnd), or None."""
-    best, best_size = None, 0
-    for child in child_windows(main):
-        if class_name(child) == "FoxitDocWnd" and user32.IsWindowVisible(child):
-            rect = rect_of(child)
-            size = (rect.right - rect.left) * (rect.bottom - rect.top)
-            if size > best_size:
-                best, best_size = child, size
-    return best
-
-
-def document_area(main):
-    """The screen rectangle that shows the PDF's pages."""
-    page = page_window(main)
-    rect = rect_of(page or main)
-    if page:
-        return rect.left, rect.top, rect.right, rect.bottom
-    height = rect.bottom - rect.top
-    return rect.left, rect.top + height // 6, rect.right, rect.bottom - height // 16
-
-
-def open_pdf(path):
-    exe = find_foxit()
-    if not exe:
-        raise Problem("Foxit Reader not found", "install Foxit Reader, or take this screenshot by hand")
-    dialog = foxit_dialog()
-    if dialog:
-        raise Problem("Foxit Reader message", f"Foxit Reader shows \"{dialog[1]}\"; close it, then run the job again")
-    before = foxit_window()
-    title = window_text(before) if before else None
-    subprocess.Popen([exe, str(path)])
+def open_pdf(chrome, path, page):
+    """Open the PDF in a new, maximized Chrome window, at a page and zoomed so the whole page shows."""
+    url = path.absolute().as_uri() + f"#page={page}&view=Fit"
+    before = set(browser_windows())
+    subprocess.Popen([chrome, "--new-window", url])
     began = time.time()
-    while time.time() - began < 40:
-        main = foxit_window()
-        # The title changes to the document's; it stays when the document was already the open tab.
-        if main and (window_text(main) != title or time.time() - began > 5) and page_number(foxit_boxes(main)[1]):
-            time.sleep(1.0)  # the pages draw
-            if not bring_to_front(main):
-                raise Problem("focus lost", "Foxit Reader could not come to the front; run the job again")
-            return main
-        time.sleep(0.3)
-    raise Problem("Foxit Reader did not open", f"{path.name} did not open in Foxit Reader")
-
-
-def fit_page(main):
-    """Zoom Foxit Reader to Fit Page (Ctrl+0), so one whole page fits on the screen."""
-    keys(main, "ctrl+0")
-    time.sleep(1.0)  # the pages draw at the new zoom
-
-
-def foxit_find(main, find, text):
-    """Put text in Foxit Reader's find box. Only text reaches the box: the keys stop unless it has the focus."""
-    for _ in range(3):
-        keys(main, "ctrl+f")
-        time.sleep(0.4)
-        if focused_control(main) == find:
-            break
-        keys(main, "esc")
-        time.sleep(0.3)
-    else:
-        raise Problem("find box", "Ctrl+F did not reach Foxit Reader's find box, so nothing was typed")
-    keys(main, "ctrl+a")
-    set_clipboard(text)
-    if focused_control(main) != find:
-        raise Problem("find box", "the focus left Foxit Reader's find box, so nothing was typed")
-    keys(main, "ctrl+v")
-    time.sleep(0.3)
-    if squash(control_text(find)) != squash(text):
-        raise Problem("find box", "the quote did not reach Foxit Reader's find box, so nothing was searched")
-
-
-def foxit_next(main, find):
-    """Press Enter in the find box and wait for the search: "found", "none", or "no more"."""
-    if focused_control(main) != find:
-        raise Problem("find box", "the focus left Foxit Reader's find box; run the job again")
-    area = document_area(main)
-    last = grab(area)
-    keys(main, "enter")
-    began, changed = time.time(), None
-    while time.time() - began < SEARCH_WAIT:
-        time.sleep(0.25)
-        dialog = foxit_dialog()
-        if dialog:
-            dismiss(dialog[0])
-            return "no more" if "more" in dialog[1].lower() else "none"
-        now = grab(area)
-        if ImageChops.difference(now, last).getbbox():
-            last, changed = now, time.time()
-        elif changed and time.time() - changed >= 0.8:
-            return "found"  # the view moved or the highlight appeared, then held still
-    return "found"
-
-
-def focus_page(main):
-    """Put the keyboard focus on the pages, where Foxit Reader's page keys work. A click would change the
-    selection, and Esc clears it in a Foxit Reader that has just started."""
-    page = page_window(main)
-    thread, mine = user32.GetWindowThreadProcessId(main, None), kernel32.GetCurrentThreadId()
-    if page and user32.AttachThreadInput(mine, thread, True):
-        try:
-            user32.SetFocus(page)  # works only while this thread shares Foxit Reader's input
-        finally:
-            user32.AttachThreadInput(mine, thread, False)
+    while time.time() - began < 30:
+        opened = [hwnd for hwnd in browser_windows() if hwnd not in before]
+        if opened:
+            front = user32.GetForegroundWindow()
+            window = front if front in opened else opened[0]
+            if not bring_to_front(window):
+                raise Problem("focus lost", "Chrome could not come to the front; run the job again")
+            return window
         time.sleep(0.2)
-    if not page or focused_control(main) != page:
-        raise Problem("focus lost", "the keyboard focus did not reach Foxit Reader's pages; run the job again")
+    raise Problem("Chrome did not open", f"no new Chrome window opened {path.name}")
 
 
-def show_whole_page(main, pages):
-    """Show the page with the quote from its top, so the screen holds the whole page.
-
-    The search moves a quote that sits low on a page to the middle of the screen, which shows the bottom
-    of its page and the top of the next one. One page on and back again (back and on, from the last
-    page) shows the page from its top."""
-    shown = page_number(pages)
-    if not shown or shown[1] < 2:
-        return
-    focus_page(main)
-    there, back = ("ctrl+pagedown", "ctrl+pageup") if shown[0] < shown[1] else ("ctrl+pageup", "ctrl+pagedown")
-    keys(main, there)
-    if page_once(pages, lambda now: now not in (None, shown)) == shown:
-        return  # the page keys did nothing: keep the view the search left
-    keys(main, back)
-    now = page_once(pages, lambda now: now == shown)
-    if now != shown:
-        raise Problem("page moved", f"Foxit Reader shows page {now[0] if now else '?'}, not page {shown[0]} with "
-                                    "the quote; run the job again")
-    time.sleep(0.5)  # the page draws
+def near_color(pixel, color):
+    return max(abs(pixel[0] - color[0]), abs(pixel[1] - color[1]), abs(pixel[2] - color[2])) <= EDGE_TOLERANCE
 
 
-def page_once(pages, wanted, wait=3.0):
-    """What the page box shows once wanted(it) holds, or after wait seconds."""
-    began = time.time()
-    while True:
-        now = page_number(pages)
-        if wanted(now) or time.time() - began > wait:
-            return now
-        time.sleep(0.1)
+def column_run(pixels, x, y, color, height):
+    """The first and last row of the run of the color through (x, y) in column x."""
+    first = last = y
+    while first > 0 and near_color(pixels[x, first - 1], color):
+        first -= 1
+    while last < height - 1 and near_color(pixels[x, last + 1], color):
+        last += 1
+    return first, last
 
 
-def foxit_copy(main):
-    """Copy Foxit Reader's selection and return it, or "" when nothing was copied.
+def find_page(image, size, edges, span):
+    """Where Chrome shows the page in a picture of the screen: (left, top, right, bottom), inclusive, or None.
 
-    Foxit Reader's Copy command copies the selection on the page wherever the keyboard focus is, even in
-    the find box, where the search leaves it. Esc to leave the find box would clear the selection in a
-    Foxit Reader that has just started."""
-    set_clipboard(SENTINEL)
-    result = ctypes.c_size_t()
-    user32.SendMessageTimeoutW(main, WM_COMMAND, ID_EDIT_COPY, 0, SMTO_ABORTIFHUNG, 3000, ctypes.byref(result))
-    time.sleep(0.4)
-    copied = get_clipboard()
-    return "" if copied in (None, SENTINEL) else copied
+    The page's left edge is the first column, within span (the window's columns), whose pixels take
+    the color of the page's left edge in a run at least 40% of the screen high. That run's height and
+    the page's shape give the right edge, which must hold the color of the page's right edge in the
+    same rows, with another color just right of it."""
+    pixels = image.load()
+    width, height = image.size
+    lo, hi = max(span[0], 1), min(span[1], width - 1)
+    for y in (height * 5 // 10, height * 6 // 10, height * 4 // 10, height * 7 // 10):
+        for x in range(lo, hi):
+            if not near_color(pixels[x, y], edges[0]) or near_color(pixels[x - 1, y], edges[0]):
+                continue
+            top, bottom = column_run(pixels, x, y, edges[0], height)
+            if bottom - top + 1 < 0.4 * height:
+                continue
+            guess = x + round((bottom - top + 1) * size[0] / size[1]) - 1
+            for right in (guess, guess - 1, guess + 1, guess - 2, guess + 2):
+                if not x < right < hi or not near_color(pixels[right, y], edges[1]) \
+                        or near_color(pixels[right + 1, y], edges[1]):
+                    continue
+                right_top, right_bottom = column_run(pixels, right, y, edges[1], height)
+                if abs(right_top - top) <= 2 and abs(right_bottom - bottom) <= 2:
+                    return x, top, right, bottom
+    return None
+
+
+def wait_for_page(window, quote, job):
+    """Wait until Chrome shows the whole page, drawn and still: its rectangle on the screen, inclusive."""
+    began, seen, image = time.time(), [], None
+    while time.time() - began < PAGE_WAIT:
+        guard(window)
+        box = monitor_box(window)
+        image = grab(box)
+        rect = rect_of(window)
+        found = find_page(image, quote.size, quote.edges, (rect.left - box[0], rect.right - box[0]))
+        if found:
+            seen.append((found, image.crop((found[0], found[1], found[2] + 1, found[3] + 1))))
+            # The page holds still for three pictures in a row: Chrome has drawn it.
+            if len(seen) >= 3 and all(item[0] == found and not ImageChops.difference(item[1], seen[-1][1]).getbbox()
+                                      for item in seen[-3:]):
+                return found[0] + box[0], found[1] + box[1], found[2] + box[0], found[3] + box[1]
+        else:
+            seen = []
+        time.sleep(0.5)
+    where = keep_for_look(image, job) if image else None
+    raise Problem("page not shown", f"Chrome did not show the whole of page {quote.page} within {PAGE_WAIT} seconds; "
+                  "when Chrome downloads PDFs instead of showing them, turn on Open PDFs in Chrome in its settings "
+                  "(Privacy and security, Site settings, PDF documents)" + (f". The screen is at {where}" if where else ""))
+
+
+def screen_point(rect, fraction):
+    left, top, right, bottom = rect
+    return round(left + fraction[0] * (right - left + 1)), round(top + fraction[1] * (bottom - top + 1))
 
 
 def take_pdf(job, path):
-    main = open_pdf(path)
-    fit_page(main)
-    find, pages = foxit_boxes(main)
-    if not find:
-        raise Problem("find box not found", "this Foxit Reader has no find box where the helper looks; "
-                                            "take this screenshot by hand")
-    result = "none"
-    for text in quote_variants(job["quote"]):
-        foxit_find(main, find, text)
-        result = foxit_next(main, find)
-        if result == "no more":  # a search from the quote already selected: search once more
-            result = foxit_next(main, find)
-        if result == "found":
+    if pypdfium2 is None:
+        raise Problem("pypdfium2 missing", "run  python -m pip install pypdfium2")
+    chrome = find_chrome()
+    if not chrome:
+        raise Problem("Chrome not found", "install Google Chrome, or take this screenshot by hand")
+    quote = find_pdf_quote(path, job["quote"], job.get("page"))
+    window = open_pdf(chrome, path, quote.page)
+    try:
+        return select_in_chrome(window, quote, job)
+    finally:
+        if len(browser_windows()) > 1:  # the last Chrome window stays, so Chrome keeps running
+            user32.PostMessageW(window, WM_CLOSE, 0, 0)
+
+
+def select_in_chrome(window, quote, job):
+    rect = wait_for_page(window, quote, job)
+    first, last = screen_point(rect, quote.first), screen_point(rect, quote.last)
+    before = grab((rect[0], rect[1], rect[2] + 1, rect[3] + 1))
+    image, copied = None, ""
+    # From the first character to the last; when that selects nothing, as a press on a link does,
+    # from the last character back to the first.
+    for start, end in ((first, last), (last, first)):
+        drag(window, start, end)
+        user32.SetCursorPos(max(rect[0] - 20, 0), rect[1] + 40)  # off the page, so nothing shows a hover
+        image = capture(window)
+        if not quote.copy:
             break
-    if result != "found":
-        raise Problem("quote not found", f"Foxit Reader finds no match for the quote in {path.name}")
-    wanted = job.get("page")
-    shown = page_number(pages)
-    seen = set()
-    while wanted and shown and shown[0] != wanted and shown[0] not in seen and len(seen) < 15:
-        seen.add(shown[0])  # the words also sit on another page: go to the next match
-        if foxit_next(main, find) != "found":
-            foxit_next(main, find)  # past the last match: back to the first one
-            shown = page_number(pages)
+        copied = copy_selection(window)
+        if copied:
             break
-        shown = page_number(pages)
-    show_whole_page(main, pages)
-    image = capture(main)
-    copied = foxit_copy(main)
-    if not same_text(copied, job["quote"]):
+        time.sleep(0.6)  # so the next press is not a double click
+    if quote.copy and not same_text(copied, job["quote"]):
         where = keep_for_look(image, job)
         got = " ".join(copied.split())[:300] if copied else "nothing"
         raise Problem("selection differs", f"the selection copies as \"{got}\". The screen is at {where}")
-    note = f"page {shown[0]} of {shown[1]}" if shown else "page unknown"
-    if wanted and shown and shown[0] != wanted:
-        note += f", not page {wanted} as the job gives"
+    box = monitor_box(window)
+    shown = image.crop((rect[0] - box[0], rect[1] - box[1], rect[2] - box[0] + 1, rect[3] - box[1] + 1))
+    if not quote.copy and not ImageChops.difference(before, shown).getbbox():
+        where = keep_for_look(image, job)
+        raise Problem("nothing selected", f"the page did not change when the helper selected the quote. "
+                                          f"The screen is at {where}")
+    note = f"page {quote.page} of {quote.pages}"
+    if job.get("page") and int(job["page"]) != quote.page:
+        note += f", not page {job['page']} as the job gives"
+    if not quote.copy:
+        note += ", the PDF does not allow copying, so the selection is not checked: look at the screenshot"
     return image, note
 
 
@@ -895,12 +922,13 @@ def check(prompt, folder):
         problems.append("Pillow is not installed: run  python -m pip install pillow")
     if locked():
         problems.append("the screen is locked: unlock it")
-    foxit = find_foxit()
+    chrome = find_chrome()
     notepad = shutil.which("notepad.exe")
-    print(f"Foxit Reader: {foxit or 'not found'}")
+    print(f"Chrome: {chrome or 'not found'}")
     print(f"Notepad: {notepad or 'not found'}")
     set_name, jobs = read_prompt(prompt)
     print(f"prompt: {set_name}, {len(jobs)} jobs")
+    pdf_jobs = False
     for number, job in sorted(jobs.items()):
         target = folder / "screenshots" / job["screenshot"]
         if target.exists() and Image is not None and owner(target) != set_name:
@@ -914,14 +942,19 @@ def check(prompt, folder):
             problems.append(f"job {number}: {problem.detail}")
             continue
         suffix = path.suffix.lower()
-        if suffix == ".pdf" and not foxit:
-            problems.append(f"job {number}: {path.name} needs Foxit Reader, which is not installed")
+        if suffix == ".pdf":
+            pdf_jobs = True
+        if suffix == ".pdf" and not chrome:
+            problems.append(f"job {number}: {path.name} needs Chrome, which is not installed")
         elif suffix in TEXT_FILES and not notepad:
             problems.append(f"job {number}: {path.name} needs Notepad, which is not found")
         elif suffix != ".pdf" and suffix not in TEXT_FILES:
             problems.append(f"job {number}: {path.name} is not a PDF, .md, or .txt file")
         elif note:
             print(f"job {number}: {job['file']} is {path.relative_to(folder)}{note}")
+    if pdf_jobs and pypdfium2 is None:
+        problems.append("pypdfium2, which finds the quotes in PDF files, is not installed: "
+                        "run  python -m pip install pypdfium2")
     for problem in problems:
         print(f"problem: {problem}")
     if not problems:
@@ -965,7 +998,8 @@ def run_job(command, prompt, number, title, replace, folder):
                 image, note = take_text(job, path)
             else:
                 raise Problem("not a PDF, .md, or .txt file", f"{path.name} gets no screenshot")
-            note = f"{path.name}{found_as}, {note}, selection checked"
+            checked = "" if "not checked" in note else ", selection checked"
+            note = f"{path.name}{found_as}, {note}{checked}"
         target = save(image, folder, job, set_name)
         print(f"saved {target.relative_to(folder)}: {note}")
         return 0
@@ -996,7 +1030,7 @@ def main(argv=None):
         return run_job(args.command, args.prompt, args.number, args.title, args.replace, folder)
     except Problem as problem:
         print(f"problem: {problem.kind}: {problem.detail}")
-        return 2 if problem.kind in ("prompt not found", "no jobs", "Pillow missing") else 1
+        return 2 if problem.kind in ("prompt not found", "no jobs", "Pillow missing", "pypdfium2 missing") else 1
     except (ValueError, KeyError) as error:
         print(f"problem: the prompt's jobs block cannot be read: {error}")
         return 2
